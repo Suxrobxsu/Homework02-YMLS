@@ -38,8 +38,9 @@ def gini(y):
         labels are equal.
     """
     # YOUR CODE HERE
-    
-    raise NotImplementedError
+    _, counts = np.unique(y, return_counts=True)
+    p = counts / len(y)
+    return float(1 - np.sum(p ** 2))
 
 
 def entropy(y):
@@ -53,7 +54,9 @@ def entropy(y):
         equal. A class that is absent from y adds nothing, so log2(0) must never enter the sum.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    _, counts = np.unique(y, return_counts=True)
+    p = counts / len(y)
+    return float(-np.sum(p * np.log2(p)))
 
 
 def variance(y):
@@ -67,7 +70,7 @@ def variance(y):
         ddof=0. This is the mean squared error of the best constant prediction, the mean.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    return float(np.var(y, dtype=float))
 
 
 def mad_median(y):
@@ -82,7 +85,8 @@ def mad_median(y):
         prediction, the median.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    y = np.asarray(y, dtype=float)
+    return float(np.mean(np.abs(y - np.median(y))))
 
 
 CRITERIA = {"gini": gini, "entropy": entropy, "variance": variance, "mad_median": mad_median}
@@ -107,7 +111,9 @@ def split(X, y, feature, threshold):
         the right part likewise, and n_left + n_right = n. A part may be empty.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    X, y = np.asarray(X), np.asarray(y)
+    left = X[:, feature] <= threshold
+    return X[left], y[left], X[~left], y[~left]
 
 
 def information_gain(y, y_left, y_right, criterion):
@@ -124,7 +130,8 @@ def information_gain(y, y_left, y_right, criterion):
         float: criterion(y) - (n_left * criterion(y_left) + n_right * criterion(y_right)) / n.
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    cost = len(y_left) * criterion(y_left) + len(y_right) * criterion(y_right)
+    return float(criterion(y) - cost / len(y))
 
 
 # ---------------------------------------------------------------- 3. the best question (2 points)
@@ -160,7 +167,26 @@ def best_split(X, y, criterion, feature_indices=None):
     y_sorted[:i] and y_sorted[i:].
     """
     # YOUR CODE HERE
-    raise NotImplementedError
+    X, y = np.asarray(X), np.asarray(y)
+    if feature_indices is None:
+        feature_indices = range(X.shape[1])
+    parent = criterion(y)
+    n = len(y)
+    best = None
+    for feature in feature_indices:
+        order = np.argsort(X[:, feature], kind="stable")
+        values, targets = X[order, feature], y[order]
+        cuts = np.flatnonzero(values[:-1] < values[1:]) + 1
+        for i in cuts:
+            cost = i * criterion(targets[:i]) + (n - i) * criterion(targets[i:])
+            gain = float(parent - cost / n)
+            if best is None or gain > best[2]:
+                lo, hi = float(values[i - 1]), float(values[i])
+                threshold = lo * 0.5 + hi * 0.5
+                if not lo <= threshold < hi:
+                    threshold = lo
+                best = (int(feature), threshold, gain)
+    return best
 
 
 # ---------------------------------------------------------------- the tree
@@ -282,10 +308,28 @@ class DecisionTree(BaseEstimator):
         at depth + 1, and store the question and both children in the node.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        node = Node(value=self._leaf_value(y), n_samples=len(y))
+        if ((self.max_depth is not None and depth >= self.max_depth)
+                or len(y) < self.min_samples_split or np.all(y == y[0])):
+            return node
+        question = best_split(X, y, self._criterion, self._candidate_features())
+        if question is None:
+            return node
+        node.feature, node.threshold, _ = question
+        X_left, y_left, X_right, y_right = split(X, y, node.feature, node.threshold)
+        node.left = self._grow(X_left, y_left, depth + 1)
+        node.right = self._grow(X_right, y_right, depth + 1)
+        return node
 
     def _leaf_value(self, y):
-        raise NotImplementedError("TreeClassifier and TreeRegressor define _leaf_value")
+        if self.criterion in ("gini", "entropy"):
+            counts = np.bincount(y, minlength=self.n_classes_)
+            return counts / len(y)
+
+        if self.criterion == "variance":
+            return float(np.mean(y))
+
+        return float(np.median(y)) 
 
     # ------------------------------------------------------------ 5. predictions (1.5 points)
 
@@ -300,12 +344,20 @@ class DecisionTree(BaseEstimator):
             x[node.feature] <= node.threshold and to node.right otherwise.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        node = self.root_
+        while not node.is_leaf:
+            node = node.left if x[node.feature] <= node.threshold else node.right
+        return node
 
     # ------------------------------------------------------------ helpers, written for you
 
     def _encode_target(self, y):
-        raise NotImplementedError
+        if self.criterion in ("gini", "entropy"):
+            self.classes_, codes = np.unique(y, return_inverse=True)
+            self.n_classes_ = len(self.classes_)
+            return codes.reshape(-1)
+
+        return np.asarray(y, dtype=float)
 
     def _candidate_features(self):
         """The columns one node searches.
@@ -322,7 +374,9 @@ class DecisionTree(BaseEstimator):
 
     def _check_fitted(self):
         if getattr(self, "root_", None) is None:
-            raise NotFittedError(f"This {type(self).__name__} is not fitted yet: call fit first")
+            raise NotFittedError(
+                f"This {type(self).__name__} is not fitted yet: call fit first"
+            )
 
     def _check_X(self, X):
         """Check that the tree is fitted and return X as a float array of shape (n, n_features)."""
@@ -431,7 +485,7 @@ class TreeClassifier(ClassifierMixin, DecisionTree):
             of class k in y, and 0.0 for a class that is absent from y.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        return np.bincount(y, minlength=self.n_classes_) / len(y)
 
     def predict_proba(self, X):
         """Class probabilities: the class shares in the leaf of every row.
@@ -444,7 +498,11 @@ class TreeClassifier(ClassifierMixin, DecisionTree):
             X[i] lands, so its columns follow the order of self.classes_.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        X = self._check_X(X)
+        result = np.empty((len(X), self.n_classes_), dtype=float)
+        for i, row in enumerate(X):
+            result[i] = self._leaf_for(row).value
+        return result
 
     def predict(self, X):
         """Class labels.
@@ -458,7 +516,8 @@ class TreeClassifier(ClassifierMixin, DecisionTree):
             first of them in classes_, as np.argmax does.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        probabilities = self.predict_proba(X)
+        return self.classes_[np.argmax(probabilities, axis=1)]
 
 
 class TreeRegressor(RegressorMixin, DecisionTree):
@@ -506,7 +565,9 @@ class TreeRegressor(RegressorMixin, DecisionTree):
             absolute error on the rows of the node.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        if self.criterion == "variance":
+            return float(np.mean(y))
+        return float(np.median(y))
 
     def predict(self, X):
         """Predicted targets.
@@ -519,4 +580,5 @@ class TreeRegressor(RegressorMixin, DecisionTree):
             lands.
         """
         # YOUR CODE HERE
-        raise NotImplementedError
+        X = self._check_X(X)
+        return np.array([self._leaf_for(row).value for row in X], dtype=float)
